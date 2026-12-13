@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import 'core/models/backgammon_models.dart';
+import 'core/rules/backgammon_engine.dart';
+import 'core/storage/stats_repository.dart';
+import 'ui/screens/home_screen.dart';
+import 'ui/screens/store_and_account_screens.dart';
 
 void main() {
   runApp(const NardRoyalApp());
@@ -22,10 +27,13 @@ class NardRoyalApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const Directionality(
-        textDirection: TextDirection.rtl,
-        child: MainShellScreen(),
-      ),
+      builder: (context, child) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+      home: const MainShellScreen(),
     );
   }
 }
@@ -38,32 +46,78 @@ class MainShellScreen extends StatefulWidget {
 }
 
 class _MainShellScreenState extends State<MainShellScreen> {
+  final StatsRepository _statsRepository = StatsRepository();
+
   int _selectedIndex = 0;
+  bool _inGame = false;
+  PlayerStats _stats = const PlayerStats();
+  bool _muted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLocalData();
+  }
+
+  Future<void> _loadLocalData() async {
+    final loadedStats = await _statsRepository.loadStats();
+    final loadedMuted = await _statsRepository.loadMuted();
+    if (!mounted) return;
+    setState(() {
+      _stats = loadedStats;
+      _muted = loadedMuted;
+    });
+  }
+
+  Future<void> _toggleMute() async {
+    final next = !_muted;
+    await _statsRepository.saveMuted(next);
+    if (!mounted) return;
+    setState(() {
+      _muted = next;
+    });
+  }
+
+  Future<void> _resetStats() async {
+    const empty = PlayerStats();
+    await _statsRepository.saveStats(empty);
+    if (!mounted) return;
+    setState(() {
+      _stats = empty;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (_inGame) {
+      return _GameArenaPlaceholderScreen(
+        onExit: () {
+          setState(() {
+            _inGame = false;
+          });
+        },
+      );
+    }
+
     return Scaffold(
       body: SafeArea(
         child: IndexedStack(
           index: _selectedIndex,
-          children: const [
-            _PlaceholderPage(
-              subtitle: 'باشگاه بازی‌های رومیزی اصیل',
-              title: 'تخته‌نرد شاهانه',
-              body: 'پوسته نسخه اندروید با موفقیت روی گوشی شما اجرا شد.\nدر فازهای بعدی تخته دو بعدی و هوش مصنوعی کامل به این بخش اضافه می‌شوند.',
-              icon: Icons.casino_outlined,
+          children: [
+            HomeScreen(
+              stats: _stats,
+              onStartOfflineBackgammon: () {
+                setState(() {
+                  _inGame = true;
+                });
+              },
             ),
-            _PlaceholderPage(
-              subtitle: 'تجهیزات و طرح‌های ویژه',
-              title: 'فروشگاه',
-              body: 'بخش فروشگاه در نسخه‌های بعدی فعال می‌شود.',
-              icon: Icons.storefront_outlined,
-            ),
-            _PlaceholderPage(
-              subtitle: 'پروفایل و آمار آفلاین',
-              title: 'حساب کاربری',
-              body: 'آمار بازی‌ها و تنظیمات صوتی در این بخش نمایش داده خواهند شد.',
-              icon: Icons.person_outline,
+            const StoreScreen(),
+            AccountScreen(
+              stats: _stats,
+              muted: _muted,
+              onToggleMute: _toggleMute,
+              onResetStats: _resetStats,
             ),
           ],
         ),
@@ -106,69 +160,69 @@ class _MainShellScreenState extends State<MainShellScreen> {
   }
 }
 
-class _PlaceholderPage extends StatelessWidget {
-  const _PlaceholderPage({
-    required this.subtitle,
-    required this.title,
-    required this.body,
-    required this.icon,
-  });
+class _GameArenaPlaceholderScreen extends StatelessWidget {
+  const _GameArenaPlaceholderScreen({required this.onExit});
 
-  final String subtitle;
-  final String title;
-  final String body;
-  final IconData icon;
+  final VoidCallback onExit;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            subtitle,
-            style: const TextStyle(
-              fontSize: 12,
-              color: Color(0xFFC5A467),
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 28,
-              color: Color(0xFFF5EFE6),
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const Divider(color: Color(0x26D4AF37), height: 32),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1B1612),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0x33D4AF37)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, color: const Color(0xFFE5C158), size: 32),
-                const SizedBox(height: 14),
-                Text(
-                  body,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    height: 1.7,
-                    color: Color(0xFFD6CBC0),
-                  ),
+    final initialBoard = BackgammonEngine.createInitialBoard();
+    final startPips = BackgammonEngine.getPipCount(
+      initialBoard,
+      PlayerColor.white,
+    );
+
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextButton.icon(
+                onPressed: onExit,
+                icon: const Icon(Icons.arrow_forward, color: Color(0xFFE5C158)),
+                label: const Text(
+                  'بازگشت به خانه',
+                  style: TextStyle(color: Color(0xFFE5C158)),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 24),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1B1612),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0x40D4AF37)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'حالت آفلاین آماده اتصال است',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFFF5EFE6),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'هسته قوانین تخته‌نرد با چیدمان ۱۵ مهره و امتیاز اولیه $startPips به منو متصل شد.\nدر فاز ۴ تخته تعاملی دو بعدی، تاس‌ها و بازی کامل در این صفحه قرار می‌گیرد.',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.7,
+                        color: Color(0xFFC2B6A8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
