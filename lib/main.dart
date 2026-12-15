@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'core/models/backgammon_models.dart';
-import 'core/rules/backgammon_engine.dart';
 import 'core/storage/stats_repository.dart';
+import 'ui/screens/backgammon_game_screen.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/screens/store_and_account_screens.dart';
 
@@ -78,6 +78,24 @@ class _MainShellScreenState extends State<MainShellScreen> {
     });
   }
 
+  Future<void> _recordGameResult(GameResult result) async {
+    final isPlayerWin = result.winner == PlayerColor.white;
+    final updated = PlayerStats(
+      gamesPlayed: _stats.gamesPlayed + 1,
+      wins: _stats.wins + (isPlayerWin ? 1 : 0),
+      losses: _stats.losses + (isPlayerWin ? 0 : 1),
+      gammons: _stats.gammons +
+          (isPlayerWin && result.winType == WinType.gammon ? 1 : 0),
+      backgammons: _stats.backgammons +
+          (isPlayerWin && result.winType == WinType.backgammon ? 1 : 0),
+    );
+    await _statsRepository.saveStats(updated);
+    if (!mounted) return;
+    setState(() {
+      _stats = updated;
+    });
+  }
+
   Future<void> _resetStats() async {
     const empty = PlayerStats();
     await _statsRepository.saveStats(empty);
@@ -90,12 +108,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
   @override
   Widget build(BuildContext context) {
     if (_inGame) {
-      return _GameArenaPlaceholderScreen(
-        onExit: () {
+      return BackgammonGameScreen(
+        muted: _muted,
+        onToggleMute: _toggleMute,
+        onExitToMenu: () {
           setState(() {
             _inGame = false;
           });
         },
+        onGameFinished: _recordGameResult,
       );
     }
 
@@ -154,74 +175,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
               label: 'حساب کاربری',
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _GameArenaPlaceholderScreen extends StatelessWidget {
-  const _GameArenaPlaceholderScreen({required this.onExit});
-
-  final VoidCallback onExit;
-
-  @override
-  Widget build(BuildContext context) {
-    final initialBoard = BackgammonEngine.createInitialBoard();
-    final startPips = BackgammonEngine.getPipCount(
-      initialBoard,
-      PlayerColor.white,
-    );
-
-    return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextButton.icon(
-                onPressed: onExit,
-                icon: const Icon(Icons.arrow_forward, color: Color(0xFFE5C158)),
-                label: const Text(
-                  'بازگشت به خانه',
-                  style: TextStyle(color: Color(0xFFE5C158)),
-                ),
-              ),
-              const SizedBox(height: 24),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1B1612),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0x40D4AF37)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'حالت آفلاین آماده اتصال است',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFFF5EFE6),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'هسته قوانین تخته‌نرد با چیدمان ۱۵ مهره و امتیاز اولیه $startPips به منو متصل شد.\nدر فاز ۴ تخته تعاملی دو بعدی، تاس‌ها و بازی کامل در این صفحه قرار می‌گیرد.',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        height: 1.7,
-                        color: Color(0xFFC2B6A8),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );
